@@ -1,0 +1,82 @@
+from fastapi import FastAPI
+from sqladmin import Admin
+from sqladmin.authentication import AuthenticationBackend
+from starlette.requests import Request
+
+from mysite.api.auth import pwd_context, verify_password
+from mysite.config import SECRET_KEY
+from mysite.db.database import SessionLocal, engine
+from mysite.db.models import UserProfile, UserRole
+
+from .view import (
+    AllocationIssueView,
+    BedView,
+    BuildingView,
+    CampView,
+    EmployeeView,
+    GuestView,
+    ImportBatchView,
+    RoomView,
+    SportBookingView,
+    SportFacilityView,
+    SportSessionView,
+    StayView,
+    UserProfileView,
+)
+
+
+class AdminAuth(AuthenticationBackend):
+    async def login(self, request: Request) -> bool:
+        form = await request.form()
+        username = str(form.get('username', ''))
+        password = str(form.get('password', ''))
+
+        db = SessionLocal()
+        try:
+            user_db = db.query(UserProfile).filter(UserProfile.username == username).first()
+            if not user_db:
+                pwd_context.dummy_verify()
+                return False
+            if (
+                not verify_password(password, user_db.password)
+                or user_db.role != UserRole.commandant
+                or not user_db.is_active
+            ):
+                return False
+            request.session.update({'user_id': user_db.id})
+            return True
+        finally:
+            db.close()
+
+    async def logout(self, request: Request) -> bool:
+        request.session.clear()
+        return True
+
+    async def authenticate(self, request: Request) -> bool:
+        user_id = request.session.get('user_id')
+        if not user_id:
+            return False
+
+        db = SessionLocal()
+        try:
+            user_db = db.query(UserProfile).filter(UserProfile.id == user_id).first()
+            return bool(user_db and user_db.role == UserRole.commandant and user_db.is_active)
+        finally:
+            db.close()
+
+
+def setup_admin(app: FastAPI):
+    admin = Admin(app, engine=engine, authentication_backend=AdminAuth(secret_key=SECRET_KEY))
+    admin.add_view(UserProfileView)
+    admin.add_view(CampView)
+    admin.add_view(BuildingView)
+    admin.add_view(RoomView)
+    admin.add_view(BedView)
+    admin.add_view(EmployeeView)
+    admin.add_view(GuestView)
+    admin.add_view(StayView)
+    admin.add_view(ImportBatchView)
+    admin.add_view(AllocationIssueView)
+    admin.add_view(SportFacilityView)
+    admin.add_view(SportSessionView)
+    admin.add_view(SportBookingView)

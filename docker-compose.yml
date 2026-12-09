@@ -1,0 +1,41 @@
+services:
+  fast_db:
+    image: postgres:17
+    container_name: fast_db
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-camp_db}
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-camp_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  fast_web:
+    build: .
+    container_name: fast_web
+    command: sh -c "alembic upgrade head && python -m mysite.seed && uvicorn main:altyn_app --host 0.0.0.0 --port 8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@fast_db:5432/${POSTGRES_DB:-camp_db}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-env}
+      COMMANDANT_PASSWORD: ${COMMANDANT_PASSWORD:-Komendant2026}
+      INSTRUCTOR_PASSWORD: ${INSTRUCTOR_PASSWORD:-Instructor2026}
+      WORKER_PASSWORD: ${WORKER_PASSWORD:-Vakhta2026}
+      DATA_DIR: /app/data
+    ports:
+      - "8000:8000"
+    depends_on:
+      fast_db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
